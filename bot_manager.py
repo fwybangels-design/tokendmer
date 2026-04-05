@@ -3,17 +3,69 @@ import random
 import uuid
 import queue
 from datetime import datetime
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
+import aiohttp
 import discord
+
+CAPSOLVER_URL = "https://api.capsolver.com"
+DISCORD_URL   = "https://discord.com"
+
+
+async def _solve_hcaptcha(api_key: str, sitekey: str, rqdata: Optional[str] = None) -> str:
+    """Solve an hCaptcha challenge via the Capsolver API and return the response token."""
+    task: dict = {
+        "type": "HCaptchaTaskProxyless",
+        "websiteURL": DISCORD_URL,
+        "websiteKey": sitekey,
+    }
+    if rqdata:
+        task["enterprisePayload"] = {"rqdata": rqdata}
+
+    payload = {"clientKey": api_key, "task": task}
+
+    async with aiohttp.ClientSession() as session:
+        async with session.post(f"{CAPSOLVER_URL}/createTask", json=payload) as resp:
+            data = await resp.json()
+
+        if data.get("errorId"):
+            raise RuntimeError(
+                f"Capsolver createTask error: {data.get('errorDescription', 'unknown')}"
+            )
+
+        task_id = data["taskId"]
+
+        for _ in range(30):
+            await asyncio.sleep(3)
+            poll = {"clientKey": api_key, "taskId": task_id}
+            async with session.post(f"{CAPSOLVER_URL}/getTaskResult", json=poll) as resp:
+                result = await resp.json()
+
+            if result.get("errorId"):
+                raise RuntimeError(
+                    f"Capsolver getTaskResult error: {result.get('errorDescription', 'unknown')}"
+                )
+
+            if result.get("status") == "ready":
+                return result["solution"]["gRecaptchaResponse"]
+
+    raise TimeoutError("Capsolver: captcha solve timed out after 90 seconds")
 
 
 class BotInstance:
-    def __init__(self, token: str, bot_id: str, log_queue: queue.Queue, proxy: Optional[str] = None):
+    def __init__(
+        self,
+        token: str,
+        bot_id: str,
+        log_queue: queue.Queue,
+        proxy: Optional[str] = None,
+        get_capsolver_key: Optional[Callable[[], Optional[str]]] = None,
+    ):
         self.token = token
         self.bot_id = bot_id
         self._log_queue = log_queue
         self.proxy = proxy
+        self._get_capsolver_key = get_capsolver_key or (lambda: None)
         self.client: Optional[discord.Client] = None
         self._task: Optional[asyncio.Task] = None
         self.status = "starting"
@@ -27,6 +79,20 @@ class BotInstance:
         kwargs = {}
         if self.proxy:
             kwargs["proxy"] = self.proxy
+
+        async def captcha_handler(exception) -> str:
+            api_key = self._get_capsolver_key()
+            if not api_key:
+                self._log("[Captcha] hCaptcha required but no Capsolver API key is set")
+                raise exception
+            sitekey = getattr(exception, "sitekey", None)
+            rqdata  = getattr(exception, "rqdata", None)
+            self._log(f"[Captcha] Solving hCaptcha for {self.username or 'account'}...")
+            token = await _solve_hcaptcha(api_key, sitekey, rqdata)
+            self._log("[Captcha] hCaptcha solved successfully")
+            return token
+
+        kwargs["captcha_handler"] = captcha_handler
         self.client = discord.Client(**kwargs)
 
         @self.client.event
@@ -133,9 +199,13 @@ class BotManager:
         self.bots: Dict[str, BotInstance] = {}
         self.proxies: List[str] = []
         self._proxy_index: int = 0
+        self.capsolver_key: Optional[str] = None
 
     def _log(self, msg: str):
         self._log_queue.put(f"[{datetime.now().strftime('%H:%M:%S')}] {msg}")
+
+    def set_capsolver_key(self, key: str):
+        self.capsolver_key = key.strip() or None
 
     def set_proxies(self, proxies: List[str]):
         self.proxies = [p.strip() for p in proxies if p.strip()]
@@ -152,7 +222,11 @@ class BotManager:
     async def add_bot(self, token: str) -> dict:
         bot_id = str(uuid.uuid4())
         proxy = self._next_proxy()
-        bot = BotInstance(token, bot_id, self._log_queue, proxy=proxy)
+        bot = BotInstance(
+            token, bot_id, self._log_queue,
+            proxy=proxy,
+            get_capsolver_key=lambda: self.capsolver_key,
+        )
         self.bots[bot_id] = bot
         await bot.start()
         return {

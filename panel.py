@@ -80,11 +80,35 @@ class Panel(ctk.CTk):
         sidebar = ctk.CTkFrame(self, fg_color=SURFACE, corner_radius=0, width=260)
         sidebar.grid(row=1, column=0, sticky="nsew")
         sidebar.grid_propagate(False)
-        sidebar.grid_rowconfigure(4, weight=1)
+        sidebar.grid_rowconfigure(5, weight=1)
+
+        # Capsolver API key
+        capsolver_frame = ctk.CTkFrame(sidebar, fg_color="transparent")
+        capsolver_frame.grid(row=0, column=0, sticky="ew", padx=12, pady=(14, 6))
+        capsolver_frame.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            capsolver_frame, text="CAPSOLVER API KEY",
+            font=ctk.CTkFont(size=11, weight="bold"), text_color=MUTED
+        ).grid(row=0, column=0, sticky="w", pady=(0, 4))
+
+        self._capsolver_entry = ctk.CTkEntry(
+            capsolver_frame, placeholder_text="Paste your Capsolver API key...",
+            show="*", fg_color=SURFACE2, border_color=BORDER, text_color=TEXT,
+            placeholder_text_color=MUTED, height=34
+        )
+        self._capsolver_entry.grid(row=1, column=0, sticky="ew", pady=(0, 6))
+
+        ctk.CTkButton(
+            capsolver_frame, text="Save Key", command=self._save_capsolver_key,
+            fg_color=SURFACE2, hover_color=BORDER, text_color=TEXT,
+            font=ctk.CTkFont(size=12, weight="bold"), height=28, corner_radius=6,
+            border_color=BORDER, border_width=1
+        ).grid(row=2, column=0, sticky="ew")
 
         # Token input
         token_frame = ctk.CTkFrame(sidebar, fg_color="transparent")
-        token_frame.grid(row=0, column=0, sticky="ew", padx=12, pady=(14, 6))
+        token_frame.grid(row=1, column=0, sticky="ew", padx=12, pady=(4, 6))
         token_frame.grid_columnconfigure(0, weight=1)
 
         ctk.CTkLabel(token_frame, text="ADD USER TOKEN", font=ctk.CTkFont(size=11, weight="bold"),
@@ -106,7 +130,7 @@ class Panel(ctk.CTk):
 
         # Proxy input
         proxy_frame = ctk.CTkFrame(sidebar, fg_color="transparent")
-        proxy_frame.grid(row=1, column=0, sticky="ew", padx=12, pady=(4, 6))
+        proxy_frame.grid(row=2, column=0, sticky="ew", padx=12, pady=(4, 6))
         proxy_frame.grid_columnconfigure(0, weight=1)
 
         proxy_hdr = ctk.CTkFrame(proxy_frame, fg_color="transparent")
@@ -139,7 +163,7 @@ class Panel(ctk.CTk):
 
         # Join server section
         join_frame = ctk.CTkFrame(sidebar, fg_color="transparent")
-        join_frame.grid(row=2, column=0, sticky="ew", padx=12, pady=(4, 6))
+        join_frame.grid(row=3, column=0, sticky="ew", padx=12, pady=(4, 6))
         join_frame.grid_columnconfigure(0, weight=1)
 
         ctk.CTkLabel(join_frame, text="JOIN SERVER", font=ctk.CTkFont(size=11, weight="bold"),
@@ -162,14 +186,14 @@ class Panel(ctk.CTk):
 
         # Divider label
         ctk.CTkLabel(sidebar, text="ACTIVE ACCOUNTS", font=ctk.CTkFont(size=11, weight="bold"),
-                     text_color=MUTED).grid(row=3, column=0, sticky="w", padx=12, pady=(10, 4))
+                     text_color=MUTED).grid(row=4, column=0, sticky="w", padx=12, pady=(10, 4))
 
         # Bot list (scrollable)
         self._bot_scroll = ctk.CTkScrollableFrame(
             sidebar, fg_color="transparent", scrollbar_button_color=BORDER,
             scrollbar_button_hover_color=ACCENT
         )
-        self._bot_scroll.grid(row=4, column=0, sticky="nsew", padx=8, pady=(0, 8))
+        self._bot_scroll.grid(row=5, column=0, sticky="nsew", padx=8, pady=(0, 8))
         self._bot_scroll.grid_columnconfigure(0, weight=1)
 
         self._bot_cards: list = []
@@ -314,6 +338,12 @@ class Panel(ctk.CTk):
         self._console.grid(row=1, column=0, sticky="nsew", padx=4, pady=4)
 
     # ── Bot Management ───────────────────────────────────────
+
+    def _save_capsolver_key(self):
+        key = self._capsolver_entry.get().strip()
+        self.bot_manager.set_capsolver_key(key)
+        self._capsolver_entry.configure(border_color=SUCCESS if key else BORDER)
+        self._append_log("[Capsolver] API key saved" if key else "[Capsolver] API key cleared")
 
     def _apply_proxies(self):
         raw = self._proxy_box.get("1.0", "end")
